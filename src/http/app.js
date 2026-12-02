@@ -3,6 +3,7 @@ import { readFile, realpath, stat } from "node:fs/promises";
 import { extname, isAbsolute, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { DomainError } from "../domain/errors.js";
+import { registerApiRoutes } from "./apiRoutes.js";
 import { createRouter } from "./router.js";
 
 const DEFAULT_PUBLIC_DIR = fileURLToPath(new URL("../../public/", import.meta.url));
@@ -31,12 +32,28 @@ function sendError(response, status, code, message) {
   sendJson(response, status, { error: { code, message } });
 }
 
+function statusForDomainError(code) {
+  switch (code) {
+    case "NOT_FOUND":
+      return 404;
+    case "INVALID_TRANSITION":
+    case "CONFLICT":
+    case "SOLD_OUT":
+      return 409;
+    case "PAYMENT_DECLINED":
+      return 402;
+    case "UNAUTHENTICATED":
+      return 401;
+    case "FORBIDDEN":
+      return 403;
+    default:
+      return 400;
+  }
+}
+
 function sendCaughtError(response, error) {
   if (error instanceof DomainError) {
-    const status = error.code === "NOT_FOUND" ? 404
-      : error.code === "INVALID_TRANSITION" || error.code === "CONFLICT" || error.code === "SOLD_OUT" ? 409
-        : 400;
-    sendError(response, status, error.code, error.message);
+    sendError(response, statusForDomainError(error.code), error.code, error.message);
     return;
   }
 
@@ -123,15 +140,26 @@ async function serveStaticFile(request, response, pathname, publicDir) {
   return true;
 }
 
-function createApplicationRouter(router) {
+function createApplicationRouter(router, eventService, bookingService) {
+  if (Boolean(eventService) !== Boolean(bookingService)) {
+    throw new TypeError("Both eventService and bookingService must be provided together");
+  }
   router.get("/health", () => ({
     status: 200,
     body: { status: "ok" }
   }));
+  if (eventService && bookingService) {
+    registerApiRoutes(router, eventService, bookingService);
+  }
 }
 
-export function createApp({ router = createRouter(), publicDir = DEFAULT_PUBLIC_DIR } = {}) {
-  createApplicationRouter(router);
+export function createApp({
+  router = createRouter(),
+  publicDir = DEFAULT_PUBLIC_DIR,
+  eventService,
+  bookingService
+} = {}) {
+  createApplicationRouter(router, eventService, bookingService);
   const staticRoot = resolve(publicDir);
 
   return createServer(async (request, response) => {
