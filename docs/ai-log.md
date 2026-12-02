@@ -22,6 +22,18 @@ Every time you give an AI tool a significant prompt, add an entry. Three lines e
 - **What came back:**
 - **What was wrong (or "nothing"):**
 
+## Build 5
+
+### Prompt 1: SQLite persistence and overselling reproduction (docs/build-5.md)
+- **What I asked:** Replace the server's in-memory repository with SQLite, add an idempotent seed script, and demonstrate 50 simultaneous attempts for the last seat without fixing overselling.
+- **What came back:** Added the SQLite schema/connection/repository, persistent server wiring, seed and overselling scripts, and npm commands.
+- **What was wrong (or "nothing"):** The prompt named a root `README.md`, but the repository guide is `docs/README.md`; I read that guide instead. The race remains intentionally unfixed; SQLite's sold-seat constraint still holds while booking records can oversell because the service saves inventory from stale reads.
+
+### Prompt 2: Atomic SQLite seat reservation (docs/build-5.md)
+- **What I asked:** Move seat reservation to a single conditional SQLite update, report `SOLD_OUT` when it changes no rows, and prove that 50 concurrent requests produce one success.
+- **What came back:** The SQLite repository now increments `sold` only when the requested seats fit, and the booking service uses that result instead of a prior availability check.
+- **What was wrong (or "nothing"):** The earlier service checked a potentially stale availability value and then saved that stale total, allowing concurrent calls to overwrite each other's inventory. A process-local lock cannot coordinate separate server processes, and repeated reads can all observe the same stale seat count; the conditional database update is the single source of truth. No other uncertainty.
+
 ## Build 3
 
 ### Prompt 1: Build 3 architecture and server skeleton (docs/build-3.md)

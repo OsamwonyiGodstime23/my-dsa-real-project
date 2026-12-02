@@ -31,6 +31,16 @@ export function createMemoryRepository() {
       return tiers.get(id) ?? null;
     },
 
+    async reserveSeats(id, quantity) {
+      const tier = tiers.get(id);
+      if (!tier || quantity > tier.available) {
+        return false;
+      }
+      tier.available -= quantity;
+      tier.sold += quantity;
+      return true;
+    },
+
     async listTiersForEvent(eventId) {
       return Array.from(tiers.values()).filter((tier) => tier.eventId === eventId);
     },
