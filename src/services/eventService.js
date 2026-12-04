@@ -29,6 +29,14 @@ async function findEvent(repository, eventId) {
   return event;
 }
 
+async function findOwnedEvent(repository, eventId, organizerId) {
+  const event = await findEvent(repository, eventId);
+  if (event.organizerId !== organizerId) {
+    throw new DomainError("Only the event organizer can change this event", "FORBIDDEN");
+  }
+  return event;
+}
+
 export function createEventService(repository) {
   return {
     async createEvent(input, userId) {
@@ -48,7 +56,7 @@ export function createEventService(repository) {
 
     async addTier(eventId, input, userId) {
       requireUserId(userId);
-      const event = await findEvent(repository, eventId);
+      const event = await findOwnedEvent(repository, eventId, userId);
       requireRecord(input, "Tier");
       const name = requireText(input.name, "Tier name");
       const { priceCents, capacity } = input;
@@ -72,7 +80,7 @@ export function createEventService(repository) {
 
     async publishEvent(eventId, userId) {
       requireUserId(userId);
-      const event = await findEvent(repository, eventId);
+      const event = await findOwnedEvent(repository, eventId, userId);
       const tiers = await repository.listTiersForEvent(event.id);
       if (tiers.length === 0) {
         throw new DomainError("An event needs at least one ticket tier before publishing", "INVALID_STATE");
@@ -83,9 +91,26 @@ export function createEventService(repository) {
 
     async unpublishEvent(eventId, userId) {
       requireUserId(userId);
-      const event = await findEvent(repository, eventId);
+      const event = await findOwnedEvent(repository, eventId, userId);
       event.published = false;
       return repository.saveEvent(event);
+    },
+
+    async getEvent(eventId) {
+      const event = await findEvent(repository, eventId);
+      return {
+        ...event,
+        tiers: await repository.listTiersForEvent(event.id)
+      };
+    },
+
+    async listOrganizerEvents(userId) {
+      requireUserId(userId);
+      const events = await repository.listEventsByOrganizer(userId);
+      return Promise.all(events.map(async (event) => ({
+        ...event,
+        tiers: await repository.listTiersForEvent(event.id)
+      })));
     },
 
     async listEvents(criteria = {}, sortBy = "date") {

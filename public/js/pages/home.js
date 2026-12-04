@@ -35,7 +35,7 @@ const filters = el("form", { id: "event-filters", className: "filters" }, [
 ]);
 
 const heading = el("h1", { text: "Find an event" });
-const status = el("p", { id: "event-status", className: "status", ariaLive: "polite" });
+const status = el("p", { id: "event-status", className: "status", "aria-live": "polite" });
 const grid = el("div", { id: "event-grid", className: "event-grid" });
 app.append(heading, filters, status, grid);
 
@@ -58,30 +58,37 @@ async function renderEvents() {
     return;
   }
 
-  const events = await listEvents(criteria);
-  status.textContent = events.length === 0 ? "No events match these filters." : `${events.length} event${events.length === 1 ? "" : "s"} found.`;
+  try {
+    const events = await listEvents(criteria);
+    if (city.options.length === 1) {
+      populateCities(events);
+    }
+    status.textContent = events.length === 0 ? "No events match these filters." : `${events.length} event${events.length === 1 ? "" : "s"} found.`;
 
-  for (const event of events) {
-    const cheapest = event.tiers.length
-      ? Math.min(...event.tiers.map((tier) => tier.priceCents))
-      : 0;
-    const totalAvailable = event.tiers.reduce((sum, tier) => sum + tier.available, 0);
+    for (const event of events) {
+      const cheapest = event.tiers.length
+        ? Math.min(...event.tiers.map((tier) => tier.priceCents))
+        : 0;
+      const totalAvailable = event.tiers.reduce((sum, tier) => sum + tier.available, 0);
 
-    const card = el("article", { className: "event-card" }, [
-      el("p", { className: "event-city", text: event.city }),
-      el("h2", { text: event.title }),
-      el("p", { text: event.venue }),
-      el("p", { className: "event-date", text: new Date(`${event.date}T00:00:00`).toLocaleDateString() }),
-      el("div", { className: "event-card-footer" }, [
-        el("strong", { text: event.tiers.length ? `From ${formatNaira(cheapest)}` : "No tiers" }),
-        el("a", {
-          className: "button",
-          href: `./event.html?id=${encodeURIComponent(event.id)}`,
-          text: totalAvailable === 0 ? "View sold out event" : "View event"
-        })
-      ])
-    ]);
-    grid.append(card);
+      const card = el("article", { className: "event-card" }, [
+        el("p", { className: "event-city", text: event.city }),
+        el("h2", { text: event.title }),
+        el("p", { text: event.venue }),
+        el("p", { className: "event-date", text: new Date(`${event.date}T00:00:00`).toLocaleDateString() }),
+        el("div", { className: "event-card-footer" }, [
+          el("strong", { text: event.tiers.length ? `From ${formatNaira(cheapest)}` : "No tiers" }),
+          el("a", {
+            className: "button",
+            href: `./event.html?id=${encodeURIComponent(event.id)}`,
+            text: totalAvailable === 0 ? "View sold out event" : "View event"
+          })
+        ])
+      ]);
+      grid.append(card);
+    }
+  } catch (error) {
+    status.textContent = error.message || "Unable to load events. Please try again.";
   }
 }
 
@@ -97,5 +104,4 @@ filters.addEventListener("submit", (event) => {
   renderEvents();
 });
 filters.addEventListener("change", renderEvents);
-
-listEvents({}).then(populateCities).finally(renderEvents);
+renderEvents();

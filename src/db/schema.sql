@@ -1,5 +1,8 @@
 CREATE TABLE IF NOT EXISTS users (
-  id TEXT PRIMARY KEY
+  id TEXT PRIMARY KEY,
+  email TEXT UNIQUE,
+  password_hash TEXT,
+  role TEXT CHECK (role IN ('attendee', 'organizer', 'staff'))
 );
 
 CREATE TABLE IF NOT EXISTS events (
@@ -30,5 +33,35 @@ CREATE TABLE IF NOT EXISTS bookings (
   user_id TEXT NOT NULL REFERENCES users(id),
   quantity INTEGER NOT NULL CHECK (quantity BETWEEN 1 AND 10),
   total_cents INTEGER NOT NULL CHECK (total_cents >= 0),
+  refund_cents INTEGER NOT NULL DEFAULT 0 CHECK (refund_cents >= 0),
+  cancellation_reason TEXT,
+  created_at INTEGER NOT NULL DEFAULT 0,
   status TEXT NOT NULL CHECK (status IN ('pending', 'paid', 'cancelled', 'refunded', 'checked_in'))
+);
+
+CREATE TABLE IF NOT EXISTS waitlist_entries (
+  id TEXT PRIMARY KEY,
+  event_id TEXT NOT NULL REFERENCES events(id),
+  tier_id TEXT NOT NULL REFERENCES ticket_tiers(id),
+  user_id TEXT NOT NULL REFERENCES users(id),
+  quantity INTEGER NOT NULL CHECK (quantity BETWEEN 1 AND 10),
+  created_at INTEGER NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('waiting', 'offered', 'accepted', 'expired'))
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS waitlist_one_active_entry
+ON waitlist_entries (tier_id, user_id)
+WHERE status IN ('waiting', 'offered');
+
+CREATE TABLE IF NOT EXISTS waitlist_offers (
+  id TEXT PRIMARY KEY,
+  entry_id TEXT NOT NULL UNIQUE REFERENCES waitlist_entries(id),
+  event_id TEXT NOT NULL REFERENCES events(id),
+  tier_id TEXT NOT NULL REFERENCES ticket_tiers(id),
+  user_id TEXT NOT NULL REFERENCES users(id),
+  quantity INTEGER NOT NULL CHECK (quantity BETWEEN 1 AND 10),
+  created_at INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('active', 'accepted', 'expired')),
+  booking_reference TEXT REFERENCES bookings(reference)
 );

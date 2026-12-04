@@ -1,12 +1,5 @@
 import { DomainError } from "../domain/errors.js";
-
-function requireUserId(request) {
-  const userId = request.headers["x-user-id"];
-  if (typeof userId !== "string" || userId.trim() === "") {
-    throw new DomainError("The x-user-id header is required", "UNAUTHENTICATED");
-  }
-  return userId.trim();
-}
+import { requireRole, requireUser } from "./guards.js";
 
 function parseQueryInteger(value, label) {
   if (value === null) {
@@ -31,25 +24,52 @@ function parseQueryBoolean(value, label) {
   throw new DomainError(`${label} must be true or false`, "VALIDATION");
 }
 
-export function registerApiRoutes(router, eventService, bookingService) {
+export function registerApiRoutes(router, eventService, bookingService, authService, waitlistService) {
+  const signedInUser = (request) => requireUser(request, authService.verifyAccessToken);
+
   router.post("/api/events", async ({ request, body }) => ({
     status: 201,
-    body: await eventService.createEvent(body, requireUserId(request))
+    body: await eventService.createEvent(
+      body,
+      requireRole(signedInUser(request), "organizer").id
+    )
   }));
 
   router.post("/api/events/:id/tiers", async ({ request, params, body }) => ({
     status: 201,
-    body: await eventService.addTier(params.id, body, requireUserId(request))
+    body: await eventService.addTier(
+      params.id,
+      body,
+      requireRole(signedInUser(request), "organizer").id
+    )
   }));
 
   router.post("/api/events/:id/publish", async ({ request, params }) => ({
     status: 200,
-    body: await eventService.publishEvent(params.id, requireUserId(request))
+    body: await eventService.publishEvent(
+      params.id,
+      requireRole(signedInUser(request), "organizer").id
+    )
   }));
 
   router.post("/api/events/:id/unpublish", async ({ request, params }) => ({
     status: 200,
-    body: await eventService.unpublishEvent(params.id, requireUserId(request))
+    body: await eventService.unpublishEvent(
+      params.id,
+      requireRole(signedInUser(request), "organizer").id
+    )
+  }));
+
+  router.get("/api/events/:id", async ({ params }) => ({
+    status: 200,
+    body: await eventService.getEvent(params.id)
+  }));
+
+  router.get("/api/organizer/events", async ({ request }) => ({
+    status: 200,
+    body: await eventService.listOrganizerEvents(
+      requireRole(signedInUser(request), "organizer").id
+    )
   }));
 
   router.get("/api/events", async ({ url }) => {
@@ -67,20 +87,74 @@ export function registerApiRoutes(router, eventService, bookingService) {
 
   router.post("/api/bookings", async ({ request, body }) => ({
     status: 201,
-    body: await bookingService.bookTickets(body, requireUserId(request))
+    body: await bookingService.bookTickets(
+      body,
+      requireRole(signedInUser(request), "attendee").id
+    )
+  }));
+
+  router.get("/api/bookings", async ({ request }) => ({
+    status: 200,
+    body: await bookingService.listBookingsForUser(
+      requireRole(signedInUser(request), "attendee").id
+    )
+  }));
+
+  router.get("/api/bookings/:reference", async ({ request, params }) => ({
+    status: 200,
+    body: await bookingService.getBookingForUser(
+      params.reference,
+      requireRole(signedInUser(request), "attendee").id
+    )
   }));
 
   router.post("/api/bookings/:reference/pay", async ({ request, params, body }) => ({
     status: 200,
     body: await bookingService.payBooking(
       params.reference,
-      requireUserId(request),
+      requireRole(signedInUser(request), "attendee").id,
       body === undefined ? {} : body
     )
   }));
 
   router.post("/api/bookings/:reference/cancel", async ({ request, params }) => ({
     status: 200,
-    body: await bookingService.cancelBooking(params.reference, requireUserId(request))
+    body: await bookingService.cancelBooking(
+      params.reference,
+      requireRole(signedInUser(request), "attendee").id
+    )
   }));
+
+  router.get("/api/bookings/:reference/cancellation-quote", async ({ request, params }) => ({
+    status: 200,
+    body: await bookingService.getCancellationQuoteForUser(
+      params.reference,
+      requireRole(signedInUser(request), "attendee").id
+    )
+  }));
+
+  if (waitlistService) {
+    router.post("/api/waitlist", async ({ request, body }) => ({
+      status: 201,
+      body: await waitlistService.join(
+        body,
+        requireRole(signedInUser(request), "attendee").id
+      )
+    }));
+
+    router.get("/api/waitlist/offers", async ({ request }) => ({
+      status: 200,
+      body: await waitlistService.listOffersForUser(
+        requireRole(signedInUser(request), "attendee").id
+      )
+    }));
+
+    router.post("/api/waitlist/offers/:id/accept", async ({ request, params }) => ({
+      status: 200,
+      body: await waitlistService.accept(
+        params.id,
+        requireRole(signedInUser(request), "attendee").id
+      )
+    }));
+  }
 }

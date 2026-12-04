@@ -138,6 +138,7 @@ Follow the "Done when" list in [docs/build-1.md](docs/build-1.md). Work on a bra
 
 - Work on a branch called `build-N`, open a pull request, merge to `main`. Do not push straight to `main`.
 - Never commit secrets, passwords or `.env` files.
+- Set a private `JWT_SECRET` environment variable before starting the Build 7 server; see [API examples](api-examples.md).
 - Money is stored as whole numbers of the smallest unit (kobo or cents), never as decimals.
 - You are responsible for every line of your project, including the lines the AI wrote.
 

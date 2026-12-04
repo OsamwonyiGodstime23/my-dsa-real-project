@@ -1,22 +1,31 @@
-import { createBooking, getEvent, pay } from "../api.js";
+import { createBooking, getEvent, joinWaitlist, pay } from "../api.js";
 import { el, formatNaira } from "../ui.js";
 
 const app = document.querySelector("#app");
 const eventId = new URLSearchParams(window.location.search).get("id");
 
 app.append(el("a", { className: "back-link", href: "./index.html", text: "← Browse events" }));
+const status = el("p", { className: "status", role: "status", "aria-live": "polite" });
+app.append(status);
 
 async function render() {
+  status.textContent = "Loading event…";
   if (!eventId) {
+    status.textContent = "";
     app.append(el("h1", { text: "Event not found" }), el("p", { text: "No event id was provided." }));
     return;
   }
 
-  const event = await getEvent(eventId);
-  if (!event) {
-    app.append(el("h1", { text: "Event not found" }));
+  let event;
+  try {
+    event = await getEvent(eventId);
+  } catch (requestError) {
+    status.textContent = requestError.code === "NOT_FOUND"
+      ? "Event not found."
+      : requestError.message || "Unable to load this event.";
     return;
   }
+  status.remove();
 
   app.append(
     el("header", { className: "event-header" }, [
@@ -53,13 +62,17 @@ async function render() {
     const button = el("button", {
       type: "button",
       className: "button",
-      disabled: soldOut,
-      text: soldOut ? "Sold out" : "Choose tickets"
+      text: soldOut ? "Join waitlist" : "Choose tickets"
     });
 
     button.addEventListener("click", async () => {
       button.disabled = true;
       try {
+        if (soldOut) {
+          await joinWaitlist({ eventId: event.id, tierId: tier.id, quantity: 1 });
+          button.textContent = "Joined waitlist";
+          return;
+        }
         const booking = await createBooking({
           eventId: event.id,
           tierId: tier.id,
@@ -67,7 +80,20 @@ async function render() {
         });
         showCheckout(event, tier, booking);
       } catch (error) {
-        showInlineError(error.code === "SOLD_OUT" ? error.message : "Unable to create the booking.");
+        if (error.code === "UNAUTHENTICATED") {
+          showInlineError(soldOut
+            ? "Sign in as an attendee to join the waitlist. "
+            : "Sign in as an attendee to book tickets. ");
+          const loginLink = el("a", { href: "./login.html", text: "Sign in" });
+          document.querySelector("#booking-error").append(loginLink);
+        } else if (soldOut && error.code === "NOT_SOLD_OUT") {
+          showInlineError("This tier has seats available now. Refresh the event before joining the waitlist.");
+          window.setTimeout(() => window.location.reload(), 1500);
+        } else if (error.code === "ALREADY_ON_WAITLIST") {
+          showInlineError("You are already on this tier's waitlist.");
+        } else {
+          showInlineError(error.code === "SOLD_OUT" ? error.message : error.message || "Unable to create the booking.");
+        }
         button.disabled = false;
       }
     });
@@ -147,7 +173,9 @@ function showCheckout(event, tier, booking) {
     } catch (error) {
       paymentError.textContent = error.code === "PAYMENT_DECLINED"
         ? "Payment was declined. Check the card and try again."
-        : "Payment could not be completed. Try again.";
+        : error.code === "UNAUTHENTICATED"
+          ? "Your session expired. Sign in again before paying."
+          : error.message || "Payment could not be completed. Try again.";
       paymentButton.disabled = false;
     }
   });

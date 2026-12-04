@@ -4,6 +4,7 @@ import { extname, isAbsolute, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { DomainError } from "../domain/errors.js";
 import { registerApiRoutes } from "./apiRoutes.js";
+import { registerAuthRoutes } from "../routes/auth.js";
 import { createRouter } from "./router.js";
 
 const DEFAULT_PUBLIC_DIR = fileURLToPath(new URL("../../public/", import.meta.url));
@@ -39,13 +40,22 @@ function statusForDomainError(code) {
     case "INVALID_TRANSITION":
     case "CONFLICT":
     case "SOLD_OUT":
+    case "NOT_SOLD_OUT":
+    case "ALREADY_ON_WAITLIST":
+    case "OFFER_EXPIRED":
+    case "BOOKING_EXPIRED":
+    case "EVENT_STARTED":
+    case "REFUND_FAILED":
       return 409;
     case "PAYMENT_DECLINED":
       return 402;
     case "UNAUTHENTICATED":
+    case "INVALID_CREDENTIALS":
       return 401;
     case "FORBIDDEN":
       return 403;
+    case "EMAIL_TAKEN":
+      return 409;
     default:
       return 400;
   }
@@ -140,16 +150,22 @@ async function serveStaticFile(request, response, pathname, publicDir) {
   return true;
 }
 
-function createApplicationRouter(router, eventService, bookingService) {
+function createApplicationRouter(router, eventService, bookingService, authService, waitlistService) {
   if (Boolean(eventService) !== Boolean(bookingService)) {
     throw new TypeError("Both eventService and bookingService must be provided together");
+  }
+  if ((eventService && !authService) || (!eventService && bookingService)) {
+    throw new TypeError("Auth service must be provided with the application services");
   }
   router.get("/health", () => ({
     status: 200,
     body: { status: "ok" }
   }));
+  if (authService) {
+    registerAuthRoutes(router, authService);
+  }
   if (eventService && bookingService) {
-    registerApiRoutes(router, eventService, bookingService);
+    registerApiRoutes(router, eventService, bookingService, authService, waitlistService);
   }
 }
 
@@ -157,9 +173,11 @@ export function createApp({
   router = createRouter(),
   publicDir = DEFAULT_PUBLIC_DIR,
   eventService,
-  bookingService
+  bookingService,
+  authService,
+  waitlistService
 } = {}) {
-  createApplicationRouter(router, eventService, bookingService);
+  createApplicationRouter(router, eventService, bookingService, authService, waitlistService);
   const staticRoot = resolve(publicDir);
 
   return createServer(async (request, response) => {

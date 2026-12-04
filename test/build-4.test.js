@@ -5,11 +5,16 @@ import { createApp } from "../src/http/app.js";
 import { createMemoryRepository } from "../src/repositories/memory.js";
 import { createBookingService } from "../src/services/bookingService.js";
 import { createEventService } from "../src/services/eventService.js";
+import { createAuthService } from "../src/services/authService.js";
+import { signToken } from "../src/lib/token.js";
 import { mockPaymentGateway } from "../src/lib/mockPaymentGateway.js";
+
+const TEST_SECRET = "build-four-test-secret";
 
 function createApiServer(paymentGateway = mockPaymentGateway) {
   const repository = createMemoryRepository();
   return createApp({
+    authService: createAuthService(repository, { secret: TEST_SECRET }),
     eventService: createEventService(repository),
     bookingService: createBookingService(repository, paymentGateway)
   });
@@ -28,7 +33,13 @@ async function withServer(server, callback) {
 }
 
 async function postJson(baseUrl, path, body, userId = "organizer-1") {
-  const headers = { "x-user-id": userId };
+  const role = userId.startsWith("attendee") ? "attendee" : "organizer";
+  const token = signToken({
+    sub: userId,
+    email: `${userId}@example.test`,
+    role
+  }, TEST_SECRET);
+  const headers = { authorization: `Bearer ${token}` };
   if (body !== undefined) {
     headers["content-type"] = "application/json";
   }
@@ -157,10 +168,15 @@ test("booking API reserves capacity and rejects invalid or sold-out quantities",
 
 test("payment ownership, decline retry, paid transition, and cancellation rules work", async () => {
   let chargeCount = 0;
+  let refundCount = 0;
   const paymentGateway = {
     async charge(options) {
       chargeCount += 1;
       return mockPaymentGateway.charge(options);
+    },
+    async refund(options) {
+      refundCount += 1;
+      return mockPaymentGateway.refund(options);
     }
   };
   const server = createApiServer(paymentGateway);
@@ -193,8 +209,8 @@ test("payment ownership, decline retry, paid transition, and cancellation rules 
       {},
       "attendee-2"
     );
-    assert.equal(wrongOwnerPayment.status, 403);
-    assert.equal((await wrongOwnerPayment.json()).error.code, "FORBIDDEN");
+    assert.equal(wrongOwnerPayment.status, 404);
+    assert.equal((await wrongOwnerPayment.json()).error.code, "NOT_FOUND");
 
     const declined = await postJson(
       baseUrl,
@@ -231,8 +247,9 @@ test("payment ownership, decline retry, paid transition, and cancellation rules 
       undefined,
       "attendee-1"
     );
-    assert.equal(cancelPaid.status, 409);
-    assert.equal((await cancelPaid.json()).error.code, "INVALID_TRANSITION");
+    assert.equal(cancelPaid.status, 200);
+    assert.equal((await cancelPaid.json()).status, "refunded");
+    assert.equal(refundCount, 1);
 
     const secondBookingResponse = await postJson(baseUrl, "/api/bookings", {
       eventId: event.id,
@@ -260,7 +277,7 @@ test("payment ownership, decline retry, paid transition, and cancellation rules 
   });
 });
 
-test("all write routes require x-user-id and errors retain the shared response shape", async () => {
+test("all write routes require a bearer token and errors retain the shared response shape", async () => {
   const server = createApiServer();
   await withServer(server, async (baseUrl) => {
     const response = await fetch(`${baseUrl}/api/events`, {
@@ -277,7 +294,7 @@ test("all write routes require x-user-id and errors retain the shared response s
     assert.deepEqual(await response.json(), {
       error: {
         code: "UNAUTHENTICATED",
-        message: "The x-user-id header is required"
+        message: "A valid bearer token is required"
       }
     });
   });

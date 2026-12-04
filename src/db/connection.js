@@ -20,5 +20,33 @@ export function createDatabase(databasePath = DEFAULT_DATABASE_PATH) {
   const database = new DatabaseSync(databasePath);
   database.exec("PRAGMA foreign_keys = ON");
   database.exec(SCHEMA);
+  const userColumns = new Set(
+    database.prepare("PRAGMA table_info(users)").all().map(({ name }) => name)
+  );
+  if (!userColumns.has("email")) {
+    database.exec("ALTER TABLE users ADD COLUMN email TEXT");
+  }
+  if (!userColumns.has("password_hash")) {
+    database.exec("ALTER TABLE users ADD COLUMN password_hash TEXT");
+  }
+  if (!userColumns.has("role")) {
+    database.exec(`
+      ALTER TABLE users
+      ADD COLUMN role TEXT CHECK (role IN ('attendee', 'organizer', 'staff'))
+    `);
+  }
+  const bookingColumns = new Set(
+    database.prepare("PRAGMA table_info(bookings)").all().map(({ name }) => name)
+  );
+  if (!bookingColumns.has("refund_cents")) {
+    database.exec("ALTER TABLE bookings ADD COLUMN refund_cents INTEGER NOT NULL DEFAULT 0");
+  }
+  if (!bookingColumns.has("created_at")) {
+    database.exec("ALTER TABLE bookings ADD COLUMN created_at INTEGER NOT NULL DEFAULT 0");
+  }
+  if (!bookingColumns.has("cancellation_reason")) {
+    database.exec("ALTER TABLE bookings ADD COLUMN cancellation_reason TEXT");
+  }
+  database.exec("CREATE UNIQUE INDEX IF NOT EXISTS users_email_unique ON users(email)");
   return database;
 }
