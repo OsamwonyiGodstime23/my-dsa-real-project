@@ -1,10 +1,12 @@
 # API examples
 
-Set `JWT_SECRET` before starting the server. Keep the value private and use a
-different random value outside local development.
+Set both `JWT_SECRET` and `TICKET_TOKEN_SECRET` before starting the server.
+Use private random values of at least 32 characters, and never reuse one secret
+for both purposes.
 
 ```powershell
 $env:JWT_SECRET = "replace-with-a-private-random-secret"
+$env:TICKET_TOKEN_SECRET = "replace-with-a-different-private-random-secret"
 npm start
 ```
 

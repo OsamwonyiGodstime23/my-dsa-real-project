@@ -24,7 +24,15 @@ function parseQueryBoolean(value, label) {
   throw new DomainError(`${label} must be true or false`, "VALIDATION");
 }
 
-export function registerApiRoutes(router, eventService, bookingService, authService, waitlistService) {
+export function registerApiRoutes(
+  router,
+  eventService,
+  bookingService,
+  authService,
+  waitlistService,
+  checkinService,
+  checkinRateLimiter
+) {
   const signedInUser = (request) => requireUser(request, authService.verifyAccessToken);
 
   router.post("/api/events", async ({ request, body }) => ({
@@ -95,9 +103,11 @@ export function registerApiRoutes(router, eventService, bookingService, authServ
 
   router.get("/api/bookings", async ({ request }) => ({
     status: 200,
-    body: await bookingService.listBookingsForUser(
+    body: await Promise.all((await bookingService.listBookingsForUser(
       requireRole(signedInUser(request), "attendee").id
-    )
+    )).map(async (booking) => booking.status === "paid" && checkinService
+      ? { ...booking, ticketCode: checkinService.issueTicketCode(booking.reference) }
+      : booking))
   }));
 
   router.get("/api/bookings/:reference", async ({ request, params }) => ({
@@ -156,5 +166,16 @@ export function registerApiRoutes(router, eventService, bookingService, authServ
         requireRole(signedInUser(request), "attendee").id
       )
     }));
+  }
+
+  if (checkinService) {
+    router.post("/api/checkin", async ({ request, body }) => {
+      checkinRateLimiter?.consume(request.socket?.remoteAddress ?? "unknown");
+      requireRole(signedInUser(request), "staff");
+      return {
+        status: 200,
+        body: await checkinService.checkIn(body?.code, { eventId: body?.eventId })
+      };
+    });
   }
 }

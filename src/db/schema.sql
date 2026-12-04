@@ -36,6 +36,7 @@ CREATE TABLE IF NOT EXISTS bookings (
   refund_cents INTEGER NOT NULL DEFAULT 0 CHECK (refund_cents >= 0),
   cancellation_reason TEXT,
   created_at INTEGER NOT NULL DEFAULT 0,
+  checked_in_at INTEGER,
   status TEXT NOT NULL CHECK (status IN ('pending', 'paid', 'cancelled', 'refunded', 'checked_in'))
 );
 

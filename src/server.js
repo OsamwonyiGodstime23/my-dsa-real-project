@@ -7,6 +7,7 @@ import { createEventService } from "./services/eventService.js";
 import { createAuthService } from "./services/authService.js";
 import { createSeatService } from "./services/seatService.js";
 import { createWaitlistService } from "./services/waitlistService.js";
+import { createCheckinService } from "./services/checkinService.js";
 import { createMaintenanceJob } from "./jobs/maintenance.js";
 import { mockPaymentGateway } from "./lib/mockPaymentGateway.js";
 
@@ -19,11 +20,13 @@ const bookingService = createBookingService(repository, mockPaymentGateway, {
   seatService,
   waitlistService
 });
+const checkinService = createCheckinService(repository);
 const server = createApp({
   authService,
   eventService: createEventService(repository),
   bookingService,
-  waitlistService
+  waitlistService,
+  checkinService
 });
 server.listen(config.port, () => {
   console.log(`Event ticketing server listening on port ${config.port}`);

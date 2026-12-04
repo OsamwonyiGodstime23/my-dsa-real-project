@@ -6,6 +6,8 @@ import { DomainError } from "../domain/errors.js";
 import { registerApiRoutes } from "./apiRoutes.js";
 import { registerAuthRoutes } from "../routes/auth.js";
 import { createRouter } from "./router.js";
+import { createRateLimiter } from "../lib/rateLimit.js";
+import { applySecurityHeaders } from "./securityHeaders.js";
 
 const DEFAULT_PUBLIC_DIR = fileURLToPath(new URL("../../public/", import.meta.url));
 const MAX_JSON_BODY_BYTES = 1024 * 1024;
@@ -46,6 +48,8 @@ function statusForDomainError(code) {
     case "BOOKING_EXPIRED":
     case "EVENT_STARTED":
     case "REFUND_FAILED":
+    case "DUPLICATE":
+    case "BOOKING_NOT_ELIGIBLE":
       return 409;
     case "PAYMENT_DECLINED":
       return 402;
@@ -56,6 +60,8 @@ function statusForDomainError(code) {
       return 403;
     case "EMAIL_TAKEN":
       return 409;
+    case "RATE_LIMITED":
+      return 429;
     default:
       return 400;
   }
@@ -150,7 +156,16 @@ async function serveStaticFile(request, response, pathname, publicDir) {
   return true;
 }
 
-function createApplicationRouter(router, eventService, bookingService, authService, waitlistService) {
+function createApplicationRouter(
+  router,
+  eventService,
+  bookingService,
+  authService,
+  waitlistService,
+  checkinService,
+  loginRateLimiter,
+  checkinRateLimiter
+) {
   if (Boolean(eventService) !== Boolean(bookingService)) {
     throw new TypeError("Both eventService and bookingService must be provided together");
   }
@@ -162,10 +177,18 @@ function createApplicationRouter(router, eventService, bookingService, authServi
     body: { status: "ok" }
   }));
   if (authService) {
-    registerAuthRoutes(router, authService);
+    registerAuthRoutes(router, authService, loginRateLimiter);
   }
   if (eventService && bookingService) {
-    registerApiRoutes(router, eventService, bookingService, authService, waitlistService);
+    registerApiRoutes(
+      router,
+      eventService,
+      bookingService,
+      authService,
+      waitlistService,
+      checkinService,
+      checkinRateLimiter
+    );
   }
 }
 
@@ -175,12 +198,25 @@ export function createApp({
   eventService,
   bookingService,
   authService,
-  waitlistService
+  waitlistService,
+  checkinService,
+  loginRateLimiter = createRateLimiter({ limit: 10, windowMs: 15 * 60 * 1000 }),
+  checkinRateLimiter = createRateLimiter({ limit: 30, windowMs: 60 * 1000 })
 } = {}) {
-  createApplicationRouter(router, eventService, bookingService, authService, waitlistService);
+  createApplicationRouter(
+    router,
+    eventService,
+    bookingService,
+    authService,
+    waitlistService,
+    checkinService,
+    loginRateLimiter,
+    checkinRateLimiter
+  );
   const staticRoot = resolve(publicDir);
 
   return createServer(async (request, response) => {
+    applySecurityHeaders(response);
     try {
       const url = new URL(request.url, "http://localhost");
       const body = await readJsonBody(request);

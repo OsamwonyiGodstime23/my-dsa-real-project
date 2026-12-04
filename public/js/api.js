@@ -106,6 +106,14 @@ export function acceptWaitlistOffer(offerId) {
   });
 }
 
+export function checkInTicket(code, eventId) {
+  return request("/api/checkin", {
+    method: "POST",
+    body: { code, ...(eventId ? { eventId } : {}) },
+    authenticated: true
+  });
+}
+
 export function listOrganizerEvents() {
   return request("/api/organizer/events", { authenticated: true });
 }

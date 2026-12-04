@@ -47,6 +47,9 @@ export function createDatabase(databasePath = DEFAULT_DATABASE_PATH) {
   if (!bookingColumns.has("cancellation_reason")) {
     database.exec("ALTER TABLE bookings ADD COLUMN cancellation_reason TEXT");
   }
+  if (!bookingColumns.has("checked_in_at")) {
+    database.exec("ALTER TABLE bookings ADD COLUMN checked_in_at INTEGER");
+  }
   database.exec("CREATE UNIQUE INDEX IF NOT EXISTS users_email_unique ON users(email)");
   return database;
 }

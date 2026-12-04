@@ -37,7 +37,10 @@ function bookingFromRow(row) {
     status: row.status,
     refundCents: row.refund_cents ?? 0,
     createdAt: row.created_at ?? 0,
-    cancellationReason: row.cancellation_reason ?? null
+    cancellationReason: row.cancellation_reason ?? null,
+    ...(row.checked_in_at === null || row.checked_in_at === undefined
+      ? {}
+      : { checkedInAt: row.checked_in_at })
   };
 }
 
@@ -93,7 +96,7 @@ export function createSqliteRepository(database) {
   `);
   const bookingColumns = `
     id, reference, event_id, tier_id, user_id, quantity, total_cents, status,
-    refund_cents, created_at, cancellation_reason
+    refund_cents, created_at, cancellation_reason, checked_in_at
   `;
   const offerColumns = `
     id, entry_id, event_id, tier_id, user_id, quantity, created_at, expires_at,
@@ -250,6 +253,32 @@ export function createSqliteRepository(database) {
       return bookingFromRow(row);
     },
 
+    async checkInBooking(reference, checkedInAt, eventId) {
+      const update = eventId === undefined
+        ? database.prepare(`
+            UPDATE bookings SET checked_in_at = ?
+            WHERE reference = ? AND status = 'paid' AND checked_in_at IS NULL
+          `).run(checkedInAt, reference)
+        : database.prepare(`
+            UPDATE bookings SET checked_in_at = ?
+            WHERE reference = ? AND event_id = ? AND status = 'paid' AND checked_in_at IS NULL
+          `).run(checkedInAt, reference, eventId);
+      if (update.changes === 1) {
+        return { checkedIn: true, checkedInAt };
+      }
+
+      const row = database.prepare(`
+        SELECT status, checked_in_at, event_id FROM bookings WHERE reference = ?
+      `).get(reference);
+      if (row?.checked_in_at !== null && row?.checked_in_at !== undefined) {
+        return { duplicate: true, checkedInAt: row.checked_in_at };
+      }
+      if (row && row.status !== "paid") {
+        return { invalidStatus: true };
+      }
+      return null;
+    },
+
     async compareAndSetBookingStatus(
       reference,
       expectedStatus,
@@ -316,7 +345,8 @@ export function createSqliteRepository(database) {
       database.prepare(`
         UPDATE bookings
         SET event_id = ?, tier_id = ?, user_id = ?, quantity = ?, total_cents = ?,
-            refund_cents = ?, created_at = ?, cancellation_reason = ?, status = ?
+            refund_cents = ?, created_at = ?, cancellation_reason = ?, status = ?,
+            checked_in_at = ?
         WHERE reference = ?
       `).run(
         booking.eventId,
@@ -328,6 +358,7 @@ export function createSqliteRepository(database) {
         booking.createdAt ?? 0,
         booking.cancellationReason ?? null,
         booking.status,
+        booking.checkedInAt ?? null,
         booking.reference
       );
       return booking;

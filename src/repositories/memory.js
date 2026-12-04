@@ -134,6 +134,21 @@ export function createMemoryRepository() {
       return bookings.get(reference) ?? null;
     },
 
+    async checkInBooking(reference, checkedInAt, eventId) {
+      const booking = bookings.get(reference);
+      if (!booking || (eventId !== undefined && booking.eventId !== eventId)) {
+        return null;
+      }
+      if (booking.checkedInAt !== undefined && booking.checkedInAt !== null) {
+        return { duplicate: true, checkedInAt: booking.checkedInAt };
+      }
+      if (booking.status !== "paid") {
+        return { invalidStatus: true };
+      }
+      booking.checkedInAt = checkedInAt;
+      return { checkedIn: true, checkedInAt };
+    },
+
     async saveBooking(booking) {
       bookings.set(booking.reference, booking);
       return booking;
