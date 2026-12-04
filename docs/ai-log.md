@@ -40,3 +40,10 @@ Every time you give an AI tool a significant prompt, add an entry. Three lines e
 - **What I asked:** Document the architecture, add the booking state machine, create a small HTTP router and static-file server, configure the port, and test the behavior.
 - **What came back:** Added the requested diagrams, transition rules, HTTP endpoints, static-file containment checks, startup script, and built-in Node tests.
 - **What was wrong (or "nothing"):** The prompt named a root `README.md`, but the repository keeps that guide at `docs/README.md`; I read the existing guide there instead. No Build 3 behavior needed correction after the focused tests.
+
+## Build 6
+
+### Prompt 1: Browser website on mock data (docs/build-6.md)
+- **What I asked:** Build the browse, event detail, ticket selection, checkout countdown, and mock payment screens in plain HTML, CSS and browser modules.
+- **What came back:** Added two static pages, mock data/API modules, DOM helper utilities, responsive styles, filter and sort controls, sold-out tiers, quantity limits, a countdown, and retryable declined-card feedback.
+- **What was wrong (or "nothing"):** The mock API does not persist across full browser refreshes; the prompt explicitly requested mockData.js-backed data, so that is intentional. The project has no supplied browser test harness, so the UI was validated through static checks and a running local server rather than an automated DOM test. No other rule was uncertain.
